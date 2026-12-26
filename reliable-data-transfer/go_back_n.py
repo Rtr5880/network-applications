@@ -23,7 +23,7 @@ class EntityA:
         self.seqnum_limit = seqnum_limit
         self.base = 0                    # Oldest unacknowledged packet
         self.next_seq_num = 0            # Next sequence number to use
-        self.buffer = [None] * 50        # Buffer for up to 50 messages
+        self.buffer = []                 # Messages waiting for window space
         self.packets = [None] * 50       # Buffer for packet copies
         self.timer_running = False
         self.ack_received = [False] * 50 # Track ACK status
@@ -34,17 +34,19 @@ class EntityA:
     # Called from layer 5, passed the data to be sent to other side.
     # The argument `message` is a Msg containing the data to be sent.
     def output(self, message):
-        # Always store the message in buffer first
-        self.buffer[self.next_seq_num] = message
-
         if not self.window_is_open():
+            self.buffer.append(message)
             if TRACE > 0:
-                print(f"EntityA: Window full, buffering packet seq={self.next_seq_num}")
+                print(f"EntityA: Window full, buffering message ({len(self.buffer)} waiting)")
             return
 
-        # Window has space - create and send packet
+        self.send_message(message)
+
+    def send_message(self, message):
+        """Send a new message using the next sequence number"""
         packet = self.make_packet(self.next_seq_num, message)
         self.packets[self.next_seq_num] = packet
+        self.ack_received[self.next_seq_num] = False  # Clear flag from earlier use
         to_layer3(self, packet)
 
         if not self.timer_running:
@@ -55,6 +57,7 @@ class EntityA:
             print(f"EntityA: Sent packet seq={self.next_seq_num}, base={self.base}")
 
         self.next_seq_num = (self.next_seq_num + 1) % self.seqnum_limit
+
     # Called from layer 3, when a packet arrives for layer 4 at EntityA.
     # The argument `packet` is a Pkt containing the newly arrived packet.
     def input(self, packet):
@@ -82,8 +85,8 @@ class EntityA:
             while self.ack_received[self.base] and self.base != self.next_seq_num:
                 self.base = (self.base + 1) % self.seqnum_limit
 
-            # Send any buffered packets that now fall within the window
-            self.send_buffered_packets()
+            # Send any waiting messages that now fit in the window
+            self.send_buffered_messages()
 
             # Handle timer
             if self.base == self.next_seq_num:
@@ -127,22 +130,10 @@ class EntityA:
         if TRACE > 0:
             print(f"EntityA: Restarted timer after resending {count} packets")
 
-    def send_buffered_packets(self):
-        """Send any buffered packets that now fall within the window"""
-        seq = self.base
-        sent_count = 0
-
-        while self.in_window(seq) and seq != self.next_seq_num:
-            if self.packets[seq] is not None and not self.ack_received[seq]:
-                # Packet exists but not sent yet (was outside window)
-                to_layer3(self, self.packets[seq])
-                sent_count += 1
-                if TRACE > 0:
-                    print(f"EntityA: Sent buffered packet seq={seq}")
-            seq = (seq + 1) % self.seqnum_limit
-
-        if sent_count > 0 and TRACE > 0:
-            print(f"EntityA: Sent {sent_count} buffered packets")
+    def send_buffered_messages(self):
+        """Send waiting messages, oldest first, while the window has space"""
+        while self.buffer and self.window_is_open():
+            self.send_message(self.buffer.pop(0))
 
     def make_packet(self, seqnum, message):
         packet = Pkt(
@@ -153,14 +144,6 @@ class EntityA:
         )
         packet.checksum = self.calculate_checksum(packet)
         return packet
-
-    def in_window(self, seqnum):
-        """Check if sequence number is within current window"""
-        if self.base <= self.next_seq_num:
-            return self.base <= seqnum < self.next_seq_num
-        else:
-            # Handle wrap-around
-            return seqnum >= self.base or seqnum < self.next_seq_num
 
     def window_is_open(self):
         """Return True if there is space in the window to send a new packet."""

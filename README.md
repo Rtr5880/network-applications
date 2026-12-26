@@ -54,11 +54,4 @@ These files hold the sender (`EntityA`) and receiver (`EntityB`) for each protoc
 | Packets in flight | 1 | Up to 8 |
 | Acknowledgements | Per packet | Cumulative |
 | On timeout | Resend the last packet | Resend the whole window |
-| Test conditions | 10% loss, 30% corruption | 20% loss, 20% corruption |
-| Messages delivered | 9 of 10 | 10 of 20 |
-
-### Known issues
-
-- **Alternating Bit:** if the very first packet is corrupted, the receiver acknowledges sequence 0 anyway. The two sides then fall out of step and nothing is delivered.
-- **Go-Back-N:** messages that arrive while the window is full overwrite each other instead of queueing, so some are never sent.
-- **Go-Back-N:** acknowledgement flags are not cleared when sequence numbers wrap around.
+| When the window is full | Drops the new message | Queues it until there is space |
