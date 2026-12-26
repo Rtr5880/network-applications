@@ -61,7 +61,7 @@ class EntityA:
 class EntityB:
     def __init__(self, seqnum_limit):
         self.expected_seq_num = 0
-        self.last_correct_seq = 0
+        self.last_correct_seq = 1  # Nothing received yet, so never ACK packet 0 early
 
     def input(self, packet):
         checksum_calc = packet.seqnum + packet.acknum + sum(packet.payload)
